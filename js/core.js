@@ -4,6 +4,7 @@
 window.DJ = window.DJ || {};
 (function (DJ) {
   const CFG = window.APP_CONFIG || {};
+  const GAS_URL = String(CFG.GAS_URL || '').trim();
   /* registri halaman, status UI per halaman, dan aksi (dipakai pages-*.js sebelum app.js dimuat) */
   DJ.halaman = DJ.halaman || {};
   DJ.ui = DJ.ui || {};
@@ -79,7 +80,17 @@ window.DJ = window.DJ || {};
   const pendengarSibuk = [];
   DJ.onSibuk = (fn) => pendengarSibuk.push(fn);
   const ubahSibuk = (n) => { sibuk += n; pendengarSibuk.forEach((f) => f(sibuk)); };
-  DJ.konfigOk = () => /^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(CFG.GAS_URL || '');
+  // akun Gmail: https://script.google.com/macros/s/ID/exec · akun Google Workspace: https://script.google.com/a/macros/DOMAIN/s/ID/exec
+  DJ.konfigOk = () => /^https:\/\/script\.google\.com\/(a\/macros\/[^/\s]+|macros)\/s\/[\w-]+\/exec$/.test(GAS_URL);
+  DJ.konfigTerbaca = () => (window.APP_CONFIG ? GAS_URL : null);
+  DJ.konfigMasalah = () => {
+    if (!window.APP_CONFIG) return 'Berkas js/config.js tidak terbaca. Periksa tanda kutip lurus (\' \') dan tanda kurung kurawal di berkas itu.';
+    if (!GAS_URL || /GANTI/i.test(GAS_URL)) return 'GAS_URL masih berisi contoh. Tempel URL /exec dari Apps Script.';
+    if (!/^https:\/\/script\.google\.com\//.test(GAS_URL)) return 'URL harus diawali https://script.google.com/';
+    if (/\/dev$/.test(GAS_URL)) return 'Ini URL uji (/dev). Pakai URL dari Deploy → Kelola deployment yang berakhiran /exec.';
+    if (!/\/exec$/.test(GAS_URL)) return 'URL harus berakhiran /exec (tanpa tambahan apa pun di belakangnya).';
+    return 'Format URL tidak dikenali. Salin ulang URL Web App dari Apps Script.';
+  };
 
   DJ.api = async function (action, payload, opt) {
     opt = opt || {};
@@ -91,7 +102,7 @@ window.DJ = window.DJ || {};
       for (;;) {
         const ctrl = new AbortController(), batas = setTimeout(() => ctrl.abort(), opt.timeout || 45000);
         try {
-          const res = await fetch(CFG.GAS_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body, redirect: 'follow', signal: ctrl.signal });
+          const res = await fetch(GAS_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body, redirect: 'follow', signal: ctrl.signal });
           clearTimeout(batas);
           const j = await res.json();
           if (!j || typeof j.ok !== 'boolean') throw { code: 'BAD_RESPONSE', message: 'Server membalas tidak valid' };

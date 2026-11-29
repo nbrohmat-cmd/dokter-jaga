@@ -1,7 +1,7 @@
 /* Service worker Dokter Jaga — cangkang aplikasi tersimpan agar terbuka instan.
    Data TIDAK disimpan di sini (data ada di localStorage aplikasi); panggilan ke Apps Script selalu langsung ke jaringan.
    Naikkan VERSI setiap kali mengunggah perubahan frontend. */
-const VERSI = 'dj-1.0.3';
+const VERSI = 'dj-1.0.5';
 const CANGKANG = ['./', './index.html', './css/app.css', './js/config.js', './js/core.js', './js/ui.js', './js/xlsx.js',
   './js/pages-a.js', './js/pages-b.js', './js/pages-c.js', './js/app.js', './manifest.json', './icons/icon-192.png', './icons/icon-512.png'];
 const FONT = 'dj-font-v1';
@@ -28,8 +28,15 @@ self.addEventListener('fetch', (e) => {
   if (url.origin !== self.location.origin) return;
   if (req.mode === 'navigate') {
     // halaman: jaringan dulu (agar versi baru cepat terasa), cadangan cache bila offline
-    e.respondWith(fetch(req).then((r) => { const s = r.clone(); caches.open(VERSI).then((c) => c.put('./index.html', s)); return r; })
+    const halamanApp = /\/(index\.html)?$/.test(url.pathname);   // hanya halaman aplikasi yang disimpan sebagai cadangan offline
+    e.respondWith(fetch(req).then((r) => { if (halamanApp && r.ok) { const s = r.clone(); caches.open(VERSI).then((c) => c.put('./index.html', s)); } return r; })
       .catch(() => caches.match('./index.html')));
+    return;
+  }
+  if (/\/js\/config\.js$/.test(url.pathname)) {
+    // konfigurasi: selalu ambil yang terbaru dari server (cadangan cache bila offline), agar GAS_URL baru langsung terbaca
+    e.respondWith(fetch(req, { cache: 'no-store' }).then((r) => { if (r.ok) { const s = r.clone(); caches.open(VERSI).then((c) => c.put(req, s)); } return r; })
+      .catch(() => caches.match(req, { ignoreSearch: true })));
     return;
   }
   // aset statis: cache dulu, lalu jaringan

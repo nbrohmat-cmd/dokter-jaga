@@ -187,7 +187,8 @@
       '<circle cx="246" cy="76" r="22" fill="currentColor" fill-opacity=".9"/><path d="M208 158c0-26.5 17-48 38-48s38 21.5 38 48v10h-76z" fill="currentColor" fill-opacity=".9"/><path d="M236 118v22a10 10 0 0 0 20 0" stroke="#155C3B" stroke-width="3"/></svg>' +
       '<div style="font-size:12px;opacity:.7">© ' + new Date().getFullYear() + ' ' + esc(nama) + '</div></div>' +
       '<form class="login-form" id="fLogin" autocomplete="on" novalidate><div><div class="eyebrow">Selamat datang</div><h2>Masuk</h2><p class="muted" style="margin:6px 0 0">Gunakan email dan PIN 6 digit dari Admin.</p></div>' +
-      (!DJ.konfigOk() ? '<div class="callout bad">' + ic('error') + '<p><b>Konfigurasi belum lengkap.</b> Isi alamat server (GAS_URL) di berkas <code>js/config.js</code>, lalu unggah ulang.</p></div>' : '') +
+      (!DJ.konfigOk() ? '<div class="callout bad">' + ic('error') + '<p><b>Konfigurasi belum lengkap.</b> ' + esc(DJ.konfigMasalah()) + ' Berkas: <code>js/config.js</code>.' +
+        (DJ.konfigTerbaca() !== null ? '<br><span class="small">Terbaca: <code style="word-break:break-all">' + esc(DJ.konfigTerbaca().slice(0, 90) || '(kosong)') + '</code></span>' : '') + '</p></div>' : '') +
       '<div class="callout bad" id="lgErr" hidden>' + ic('error') + '<p></p></div>' +
       '<div class="field"><label for="lgEmail">Email</label><input class="inp" id="lgEmail" type="email" autocomplete="username" inputmode="email" required placeholder="nama@email.com"></div>' +
       '<div class="field"><label>PIN</label><div class="pin-boxes" id="lgPin">' + Array.from({ length: 6 }, (_, i) => '<input class="inp" inputmode="numeric" maxlength="1" pattern="[0-9]" autocomplete="' + (i ? 'off' : 'current-password') + '" aria-label="Digit PIN ' + (i + 1) + '">').join('') + '</div></div>' +
