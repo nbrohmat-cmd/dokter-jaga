@@ -6,6 +6,51 @@
   const ui = DJ.ui;
 
   /* ======================================================================
+   * RINCIAN ANGKA REKAP — klik angka di rekap → daftar tanggal tugasnya
+   * Dipakai Beranda, Transparansi Beban, Susun Jadwal, dan Data Master (impor).
+   * ==================================================================== */
+  const NAMA_SUMBER = { Otomatis: 'Susun otomatis', Manual: 'Diubah admin', Impor: 'Data Excel', Tukar: 'Tukar jaga' };
+  const LABEL_TAG = { 'TGC-LIBUR': 'TGC Libur', 'TGC-JUMAT': 'TGC Jumat', 'TGC-SABTU': 'TGC Sabtu' };
+  function isiRincian(o) {
+    const saldo = (o.saldo || []).reduce((a, x) => a + (Number(x.nilai) || 0), 0), baris = o.baris || [];
+    const per = {}; baris.forEach((r) => { (per[r.t.slice(0, 7)] = per[r.t.slice(0, 7)] || []).push(r); });
+    const ringkas = '<div class="callout" style="margin-bottom:14px">' + ic('summarize') + '<p><b>' + (baris.length + saldo) + ' tugas</b>' + (o.cakupan ? ' · ' + esc(o.cakupan) : '') +
+      (saldo ? '<br><span class="small">' + baris.length + ' tercatat per tanggal + ' + saldo + ' saldo awal</span>' : '') + '</p></div>';
+    const saldoHtml = saldo ? '<div class="li" style="background:#F6F9F7;border-radius:10px;margin-bottom:10px"><span class="kpi"><span class="ic">' + ic('history') + '</span></span><div class="grow"><b>Saldo awal: ' + saldo + '</b>' +
+      '<div class="small muted">Jumlah tugas sebelum riwayat per tanggal dimulai' + (o.saldo[0] && o.saldo[0].per ? ' (per ' + esc(T.fmt(String(o.saldo[0].per).slice(0, 10))) + ')' : '') + '. Tidak ada rincian tanggalnya.</div></div></div>' : '';
+    const bulanHtml = Object.keys(per).sort().map((b) => '<h4 class="row sb" style="margin:14px 0 6px;font-size:13.5px"><span>' + esc(T.fmtPer(b)) + '</span><span class="small muted">' + per[b].length + ' tugas</span></h4><div class="list">' +
+      per[b].map((r) => '<div class="li"' + (r.id && DJ.idx.jadwal && DJ.idx.jadwal[r.id] ? ' data-act="detail" data-id="' + esc(r.id) + '" role="button" tabindex="0" style="cursor:pointer"' : '') + '>' +
+        '<div style="min-width:92px" class="tnum"><b>' + esc(T.fmtPendek(r.t)) + '</b></div>' + UI.chip(r.k) +
+        '<div class="grow small">' + (r.tag ? UI.badge(LABEL_TAG[r.tag] || r.tag, 'b-amber') + ' ' : '') + (r.st && r.st !== 'Terbit' && r.st !== 'OK' ? UI.statusBadge(r.st) + ' ' : '') +
+        '<span class="muted">' + esc(NAMA_SUMBER[r.src] || r.src || '') + '</span>' + (r.al && !(r.src === 'Impor' && /^Impor /.test(r.al)) ? '<div class="muted" style="margin-top:2px">' + esc(r.al) + '</div>' : '') + '</div></div>').join('') + '</div>').join('');
+    const kosong = !baris.length && !saldo ? UI.empty('event_busy', 'Belum ada tugas', 'Tidak ada tugas untuk pilihan ini.') : '';
+    return ringkas + saldoHtml + bulanHtml + kosong;
+  }
+  DJ.rincian = {
+    /** o: {dokter, label, cakupan, saldo:[{nilai,per}], baris:[{t,k,tag,st,src,al,id}]} — data sudah ada di klien */
+    tampil(o) { UI.laci({ judul: DJ.nama(o.dokter) + ' · ' + o.label, ikon: 'list_alt', isi: isiRincian(o) }); },
+    /** Ambil dari server (jadwal tersimpan): o: {dokter, kelompok:[...], label, cakupan, periode | sampai} */
+    async dariServer(o) {
+      const laci = UI.laci({ judul: DJ.nama(o.dokter) + ' · ' + o.label, ikon: 'list_alt', isi: UI.sk(8) });
+      try {
+        const d = await DJ.api('beban.rincian', { dokter: o.dokter, kelompok: o.kelompok.join(','), periode: o.periode || '', sampai: o.sampai || '' });
+        const b = laci.el.querySelector('.drawer-b'); if (b) b.innerHTML = isiRincian(Object.assign({}, o, d));
+      } catch (e) { laci.tutup(); UI.galat(e); }
+    }
+  };
+  /* sel rekap yang bisa diklik: data-d (dokter), data-g (kelompok, dipisah koma), data-lbl, data-per | data-sampai */
+  DJ.atrRincian = (dokter, kelompok, label, opt) => ' data-act="rincian" role="button" tabindex="0" data-d="' + esc(dokter) + '" data-g="' + esc(kelompok.join(',')) + '" data-lbl="' + esc(label) + '"' +
+    (opt && opt.per ? ' data-per="' + esc(opt.per) + '"' : '') + (opt && opt.sampai ? ' data-sampai="' + esc(opt.sampai) + '"' : '') + (opt && opt.sumber ? ' data-sumber="' + esc(opt.sumber) + '"' : '');
+  DJ.rincianLokal = {};   // sumber data klien per halaman: nama → fn(dokter, kelompok[], el) → {saldo, baris, cakupan}
+  DJ.on('rincian', (el) => {
+    const g = el.dataset.g.split(','), lbl = el.dataset.lbl, dok = el.dataset.d;
+    if (el.dataset.sumber && DJ.rincianLokal[el.dataset.sumber]) return DJ.rincian.tampil(Object.assign({ dokter: dok, label: lbl }, DJ.rincianLokal[el.dataset.sumber](dok, g, el)));
+    const b = DJ.data.beban;
+    const cakupan = el.dataset.per ? 'Bulan ' + T.fmtPer(el.dataset.per) : 'Kumulatif ' + T.fmtPer(b.dari) + ' – ' + T.fmtPer(el.dataset.sampai || b.sampai);
+    return DJ.rincian.dariServer({ dokter: dok, kelompok: g, label: lbl, cakupan, periode: el.dataset.per || '', sampai: el.dataset.per ? '' : (el.dataset.sampai || b.sampai) });
+  });
+
+  /* ======================================================================
    * DETAIL JADWAL (laci) — dipakai banyak halaman
    * ==================================================================== */
   DJ.detailJadwal = (id) => {
@@ -113,14 +158,15 @@
     if (!rows.length) return UI.empty('table_chart', 'Belum ada data beban', 'Jalankan Data Master → Impor Data atau susun jadwal dulu.');
     const jml = (o, ks) => ks.reduce((a, k) => a + ((o && o[k]) || 0), 0);
     const semua = KOL_REKAP.reduce((a, k) => a.concat(k[1]), []);
-    const sel = (d, ks) => {
-      const r = jml(d.real, ks);
-      if (d.status !== 'Tetap') return '<td class="cell c-na"><b>' + r + '</b><small>pengganti</small></td>';
+    const lingkup = st.rekap === 'bulan' ? { per: b.bulanIni.periode } : { sampai: b.sampai };
+    const sel = (d, ks, lbl) => {
+      const r = jml(d.real, ks), atr = DJ.atrRincian(d.id, ks, lbl, lingkup);
+      if (d.status !== 'Tetap') return '<td class="cell c-na klik"' + atr + ' title="Klik untuk melihat rinciannya"><b>' + r + '</b><small>pengganti</small></td>';
       const t = jml(d.target, ks), s = r - t, kls = Math.abs(s) <= 0.5 ? 'c-ok' : s > 0 ? 'c-up' : 'c-down';
-      return '<td class="cell ' + (r || t ? kls : 'c-na') + '" title="' + esc('Realisasi ' + r + ', target ' + DJ.num(t) + ', selisih ' + DJ.sel(s)) + '"><b>' + r + '</b><small>t:' + DJ.num(t) + '</small></td>';
+      return '<td class="cell klik ' + (r || t ? kls : 'c-na') + '"' + atr + ' title="' + esc('Realisasi ' + r + ', target ' + DJ.num(t) + ', selisih ' + DJ.sel(s) + ' · klik untuk rincian') + '"><b>' + r + '</b><small>t:' + DJ.num(t) + '</small></td>';
     };
     return '<div class="mx-wrap"><table class="mx mx-rekap"><thead><tr><th>Dokter</th>' + KOL_REKAP.map((k) => '<th>' + esc(k[0]) + '</th>').join('') + '<th>Total</th></tr></thead><tbody>' +
-      rows.map((d) => '<tr><td class="nm">' + UI.who(d.id, esc(d.status)) + '</td>' + KOL_REKAP.map((k) => sel(d, k[1])).join('') + sel(d, semua) + '</tr>').join('') +
+      rows.map((d) => '<tr><td class="nm">' + UI.who(d.id, esc(d.status)) + '</td>' + KOL_REKAP.map((k) => sel(d, k[1], k[0])).join('') + sel(d, semua, 'Semua tugas') + '</tr>').join('') +
       '</tbody></table></div>';
   }
   function daftarTukar() {
@@ -160,7 +206,7 @@
         UI.pillSel('ber-kel', 'filter_list', DJ.data.beban.kelompok.map((g) => [g, DJ.labelKel(g)]), st.kel, 'Kelompok') + UI.seg('ber-lingkup', [['kum', 'Kumulatif'], ['bulan', 'Bulan ini']], st.lingkup) + '</div></div>' + grafikBeban() +
         '<div class="legend" style="margin-top:8px"><span><i style="background:#1E7A4F"></i>Sesuai target (±0,5)</span><span><i style="background:#FEF3C7;border:2px solid #F59E0B"></i>Di atas target</span><span><i style="background:#FEE2E2;border:2px solid #DC4C4C"></i>Di bawah target</span></div></section>' +
         '<section class="card"><div class="card-h"><h2>Permintaan Tukar Jaga</h2><a href="#/tukar" class="small" style="font-weight:600">Lihat semua →</a></div>' + daftarTukar() + '</section></div>' +
-        (pengelola ? '<section class="card"><div class="card-h"><div><h2>Rekap per Dokter</h2><p>' + (st.rekap === 'bulan' ? 'Bulan ' + esc(T.fmtPer(DJ.data.beban.bulanIni.periode)) : 'Kumulatif ' + esc(T.fmtPer(DJ.data.beban.dari)) + ' – ' + esc(T.fmtPer(DJ.data.beban.sampai)) + ', termasuk saldo awal') + ' · angka tebal = realisasi, t: = target</p></div><div class="row">' +
+        (pengelola ? '<section class="card"><div class="card-h"><div><h2>Rekap per Dokter</h2><p>' + (st.rekap === 'bulan' ? 'Bulan ' + esc(T.fmtPer(DJ.data.beban.bulanIni.periode)) : 'Kumulatif ' + esc(T.fmtPer(DJ.data.beban.dari)) + ' – ' + esc(T.fmtPer(DJ.data.beban.sampai)) + ', termasuk saldo awal') + ' · angka tebal = realisasi, t: = target · klik angka untuk melihat tanggalnya</p></div><div class="row">' +
           UI.seg('ber-rekap', [['kum', 'Kumulatif'], ['bulan', 'Bulan ini']], st.rekap) + '<a href="#/beban" class="small" style="font-weight:600">Detail →</a></div></div>' + rekapDokter() +
           '<div class="legend" style="margin-top:8px"><span><i class="c-ok"></i>Sesuai target (±0,5)</span><span><i class="c-up"></i>Di atas target</span><span><i class="c-down"></i>Di bawah target</span></div></section>' : '') +
         '<section class="card"><div class="card-h"><h2>Status Dokter ' + (st.tgl === hari ? 'Hari Ini' : T.fmtPendek(st.tgl)) + '</h2></div>' + statusDokter(st.tgl) + '</section></div>';

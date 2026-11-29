@@ -13,6 +13,7 @@
   ui.beban = { lingkup: 'kum', sampai: '', periode: '', cache: {} };
   function sumberBeban() {
     const st = ui.beban, b = DJ.data.beban;
+    if (st.ver !== DJ.data.ver) { st.cache = {}; st.ver = DJ.data.ver; }
     if (st.lingkup === 'bulan') {
       const per = st.periode || b.bulanIni.periode;
       if (per === b.bulanIni.periode) return { mode: 'bulan', per, dokter: b.bulanIni.dokter };
@@ -43,11 +44,12 @@
         const rows = src.mode === 'kum' ? src.data.dokter : src.dokter;
         const tetap = rows.filter((d) => d.status === 'Tetap'), peng = rows.filter((d) => d.status !== 'Tetap');
         const sel = (d, g) => (d.real[g] || 0) - (d.target[g] || 0);
+        const lingkup = src.mode === 'kum' ? { sampai: src.data.sampai } : { per: src.per };
         const poin = (d) => (src.mode === 'kum' ? d.poin : d.poin || 0);
         const tabel = '<div class="mx-wrap"><table class="mx"><thead><tr><th>Dokter</th>' + groups.map((g) => '<th>' + esc(DJ.labelKel(g)) + '</th>').join('') + '<th style="text-align:right">Total poin</th></tr></thead><tbody>' +
           tetap.map((d) => '<tr><td class="nm">' + UI.who(d.id) + '</td>' + groups.map((g) => {
             const r = d.real[g] || 0, t = d.target[g] || 0, s = sel(d, g);
-            return '<td class="cell ' + (r || t ? kelasSel(s) : 'c-na') + '" title="' + esc(DJ.labelKel(g) + ': realisasi ' + r + ', target ' + DJ.num(t) + ', selisih ' + DJ.sel(s)) + '"><b>' + r + '</b><small>t:' + DJ.num(t) + '</small></td>';
+            return '<td class="cell klik ' + (r || t ? kelasSel(s) : 'c-na') + '"' + DJ.atrRincian(d.id, [g], DJ.labelKel(g), lingkup) + ' title="' + esc(DJ.labelKel(g) + ': realisasi ' + r + ', target ' + DJ.num(t) + ', selisih ' + DJ.sel(s) + ' · klik untuk rincian') + '"><b>' + r + '</b><small>t:' + DJ.num(t) + '</small></td>';
           }).join('') + '<td class="tot">' + DJ.num(poin(d)) + '</td></tr>').join('') + '</tbody></table></div>';
         const pengganti = peng.length ? '<div class="card" style="background:#F6F9F7;box-shadow:none;margin-top:16px"><div class="row sb" style="margin-bottom:10px"><b class="row" style="gap:6px">' + ic('group') + 'Dokter Pengganti</b><span class="small muted">Tidak termasuk dalam rata-rata dokter tetap</span></div><div class="grid g2">' +
           peng.map((d) => { const n = Object.keys(d.real).filter((g) => g.indexOf('TGC-') !== 0 || /^TGC-[PSM]$/.test(g)).reduce((a, g) => a + (d.real[g] || 0), 0); return '<div class="row sb" style="background:#fff;border-radius:12px;padding:10px 14px">' + UI.who(d.id, 'Pengganti' + ((DJ.idx.user[d.id] || {}).mulai ? ' · ' + T.fmtPendek(DJ.idx.user[d.id].mulai) + ' – ' + T.fmtPendek(DJ.idx.user[d.id].selesai || DJ.data.hariIni) : ''), 'sm') + '<div style="text-align:right"><b>' + n + ' tugas</b><div class="small muted">' + DJ.num(poin(d)) + ' poin</div></div></div>'; }).join('') + '</div></div>' : '';
@@ -96,15 +98,22 @@
     rows.forEach((r) => { if (!r.d) return; N[r.kb] = (N[r.kb] || 0) + 1; });
     DJ.idx.dokter.forEach((u) => { h[u.id] = T.dates(per).filter((t) => DJ.aktifPada(u, t) && !DJ.berhalangan(u.id, t)).length; tot += h[u.id]; });
     DJ.idx.dokter.forEach((u) => {
-      const c = { SB: 0, SJ: 0, TGC: 0, tot: 0 };
-      rows.forEach((r) => { if (r.d !== u.id) return; c.tot++; if (r.k === 'SB') c.SB++; else if (r.k === 'SJ') c.SJ++; else if (r.k.indexOf('TGC') === 0) c.TGC++; });
+      const c = { SB: 0, SJ: 0, 'TGC-P': 0, 'TGC-S': 0, 'TGC-M': 0, tot: 0 };
+      rows.forEach((r) => { if (r.d !== u.id) return; c.tot++; if (c[r.k] !== undefined) c[r.k]++; });
       const tg = (g) => (tot ? (N[g] || 0) * h[u.id] / tot : 0);
-      c.tSB = tg('SB'); c.tSJ = tg('SJ'); c.tTGC = tg('TGC-P') + tg('TGC-S') + tg('TGC-M');
+      c.t = { SB: tg('SB'), SJ: tg('SJ'), 'TGC-P': tg('TGC-P'), 'TGC-S': tg('TGC-S'), 'TGC-M': tg('TGC-M') };
       c.tTot = Object.keys(N).reduce((a, g) => a + tg(g), 0);
       out[u.id] = c;
     });
     return out;
   }
+  const KOL_SUM = [['SB', 'SB', 'Piket Sore Biasa'], ['SJ', 'SJ', 'Piket Sore Jumat'], ['TGC-P', 'TGC P', 'TGC Pagi'], ['TGC-S', 'TGC S', 'TGC Siang'], ['TGC-M', 'TGC M', 'TGC Malam']];
+  /* rincian angka di kolom ringkasan Susun Jadwal: dari baris yang sedang tampil (termasuk usulan yang belum diterapkan) */
+  DJ.rincianLokal.kelola = (dok, g) => {
+    const r = ui.kelola.rincian || { rows: [] };
+    return { cakupan: 'Bulan ' + T.fmtPer(r.per) + ' (sesuai tampilan Susun Jadwal)',
+      baris: r.rows.filter((x) => x.d === dok && (g[0] === '*' || g.indexOf(x.k) > -1)).sort((a, b) => (a.t < b.t ? -1 : a.t > b.t ? 1 : DJ.urutKeg(a, b))).map((x) => ({ id: x.id, t: x.t, k: x.k, tag: x.tag, st: x.st, src: x.src, al: x.al })) };
+  };
   const sumSel = (n, t) => { const s = Math.round((n - t) * 10) / 10; return '<small class="' + (Math.abs(s) <= 0.5 ? 'zero' : s > 0 ? 'pos' : 'neg') + '">' + (Math.abs(s) <= 0.5 ? '✓' : DJ.sel(s)) + '</small>'; };
 
   H.kelola = {
@@ -124,22 +133,24 @@
       const dokter = DJ.idx.dokter.filter((u) => tgl.some((t) => DJ.aktifPada(u, t)) || tampil.some((r) => r.d === u.id));
       const sel = {}; denganLpt.forEach((r) => { const k = (r.d || '_') + '|' + r.t; (sel[k] = sel[k] || []).push(r); });
       const rek = rekapRows(tampil, per);
+      ui.kelola.rincian = { per, rows: tampil.filter((r) => r.d && r.st !== 'Batal') };
       const kosongAda = tampil.some((r) => !r.d || r.st === 'Perlu Pengganti');
       const chipSel = (r) => {
         if (r.k === 'LPT') return UI.chip('LPT', { teks: 'LPT', title: 'Libur Pasca TGC Malam' });
         const cls = (!r.d ? 'empty ' : r.st === 'Perlu Pengganti' ? 'need ' : '') + (usulan && !lama[r.t + '|' + r.k + '|' + r.d] ? 'chg ' : '') + (salah[r.id] === 'Wajib' ? 'bad' : '');
         return UI.chip(r.k, { teks: DJ.kodePendek(r.k).replace('TGC ', 'TGC ') + (salah[r.id] ? ' ⚠' : ''), cls, title: DJ.namaKeg(r.k) + (r.al ? ' — ' + r.al : '') });
       };
-      const head = '<tr><th class="sticky">Dokter</th>' + tgl.map((t) => { const L = DJ.hariLibur(t); return '<th class="' + (L ? 'hol' : DJ.akhirPekan(t) ? 'we' : '') + (t === hari ? ' today' : '') + '" title="' + esc(L ? L.ket : T.fmtPanjang(t)) + '"><b>' + (+t.slice(8)) + '</b>' + T.HARI2[T.dow(t) - 1] + '</th>'; }).join('') + '<th>SB</th><th>SJ</th><th>TGC</th><th>Total</th></tr>';
+      const head = '<tr><th class="sticky">Dokter</th>' + tgl.map((t) => { const L = DJ.hariLibur(t); return '<th class="' + (L ? 'hol' : DJ.akhirPekan(t) ? 'we' : '') + (t === hari ? ' today' : '') + '" title="' + esc(L ? L.ket : T.fmtPanjang(t)) + '"><b>' + (+t.slice(8)) + '</b>' + T.HARI2[T.dow(t) - 1] + '</th>'; }).join('') + KOL_SUM.map((k) => '<th title="' + esc(k[2]) + '">' + esc(k[1]) + '</th>').join('') + '<th>Total</th></tr>';
       const baris = dokter.map((u) => {
         const c = rek[u.id];
         return '<tr><td class="sticky">' + UI.who(u.id, esc(u.status === 'Pengganti' ? 'Pengganti' : 'Dokter Tetap'), 'sm') + '</td>' + tgl.map((t) => {
           const L = DJ.hariLibur(t), isi = (sel[u.id + '|' + t] || []).sort(DJ.urutKeg);
           const tidak = !DJ.aktifPada(u, t) ? ' style="background:repeating-linear-gradient(45deg,#fafafa,#fafafa 4px,#f0f0f0 4px,#f0f0f0 8px)"' : DJ.berhalangan(u.id, t) ? ' style="background:#FFF4F4"' : '';
           return '<td class="cl ' + (L ? 'hol' : DJ.akhirPekan(t) ? 'we' : '') + '" data-act="kel-hari" data-t="' + t + '"' + tidak + ' title="' + esc(u.nama + ' · ' + T.fmt(t) + (DJ.berhalangan(u.id, t) ? ' · berhalangan' : '')) + '">' + isi.map(chipSel).join('') + '</td>';
-        }).join('') + '<td class="sum"><b>' + c.SB + '</b>' + sumSel(c.SB, c.tSB) + '</td><td class="sum"><b>' + c.SJ + '</b>' + sumSel(c.SJ, c.tSJ) + '</td><td class="sum"><b>' + c.TGC + '</b>' + sumSel(c.TGC, c.tTGC) + '</td><td class="sum"><b>' + c.tot + '</b>' + sumSel(c.tot, c.tTot) + '</td></tr>';
+        }).join('') + KOL_SUM.map((k) => '<td class="sum klik"' + DJ.atrRincian(u.id, [k[0]], k[2], { sumber: 'kelola' }) + ' title="Klik untuk melihat tanggalnya"><b>' + c[k[0]] + '</b>' + sumSel(c[k[0]], c.t[k[0]]) + '</td>').join('') +
+          '<td class="sum klik"' + DJ.atrRincian(u.id, ['*'], 'Semua tugas', { sumber: 'kelola' }) + ' title="Klik untuk melihat tanggalnya"><b>' + c.tot + '</b>' + sumSel(c.tot, c.tTot) + '</td></tr>';
       }).join('') + (kosongAda ? '<tr class="unfilled"><td class="sticky"><div class="who"><span class="av sm" style="--c:#DC4C4C">' + ic('person_alert') + '</span><div><b>Belum terisi</b><small>Perlu petugas</small></div></div></td>' +
-        tgl.map((t) => '<td class="cl" data-act="kel-hari" data-t="' + t + '">' + tampil.filter((r) => r.t === t && (!r.d || r.st === 'Perlu Pengganti')).map((r) => UI.chip(r.k, { cls: r.d ? 'need' : 'empty', teks: DJ.kodePendek(r.k), title: r.d ? 'Perlu pengganti: ' + DJ.nama(r.d) : 'Belum terisi' })).join('') + '</td>').join('') + '<td class="sum" colspan="4"></td></tr>' : '');
+        tgl.map((t) => '<td class="cl" data-act="kel-hari" data-t="' + t + '">' + tampil.filter((r) => r.t === t && (!r.d || r.st === 'Perlu Pengganti')).map((r) => UI.chip(r.k, { cls: r.d ? 'need' : 'empty', teks: DJ.kodePendek(r.k), title: r.d ? 'Perlu pengganti: ' + DJ.nama(r.d) : 'Belum terisi' })).join('') + '</td>').join('') + '<td class="sum" colspan="' + (KOL_SUM.length + 1) + '"></td></tr>' : '');
 
       const tombol = [];
       if (admin && status === 'Draf') tombol.push('<button class="btn" data-act="kel-susun">' + ic('auto_awesome') + 'Susun Otomatis</button>');

@@ -296,11 +296,20 @@
       (lama ? '<div class="tbl-wrap" style="margin-top:12px"><table class="tbl"><thead><tr><th>Sheet (' + esc(lama.sumber) + ')</th><th>Tambah</th><th>Ubah</th><th>Lewati</th></tr></thead><tbody>' + Object.keys(lama.hasil).map((k) => { const r = lama.hasil[k]; return typeof r === 'string' ? '<tr><td>' + esc(k) + '</td><td colspan="3" class="muted small">' + esc(r) + '</td></tr>' : '<tr><td><b>' + esc(k) + '</b></td><td class="tnum">' + r.tambah + '</td><td class="tnum">' + r.ubah + '</td><td class="tnum muted">' + r.lewati + '</td></tr>'; }).join('') + '</tbody></table></div><p class="small muted">' + (lama.dryRun ? 'Pratinjau — belum ada yang ditulis.' : 'Selesai disalin.') + '</p>' : '') + '</section>';
     return intro + dariSs;
   }
+  /* rincian angka di tabel "Cocokkan": baris data Excel (staging) yang akan diimpor; selisih dengan angka tabel = saldo awal */
+  DJ.rincianLokal.impor = (dok, g, el) => {
+    const d = ui.master.impor || { staging: [] };
+    const cocok = (k) => g.indexOf(k) > -1 || (g.indexOf('TGC') > -1 && k.indexOf('TGC') === 0);
+    const baris = d.staging.filter((s) => s.d === dok && s.status !== 'Diabaikan' && cocok(s.k)).sort((a, b) => (a.t < b.t ? -1 : a.t > b.t ? 1 : 0))
+      .map((s) => ({ t: s.t, k: s.k, st: s.status, src: 'Excel · ' + s.sheet, al: s.catatan }));
+    const sisa = (+el.dataset.n || 0) - baris.length;
+    return { cakupan: 'Data Excel yang akan diimpor (Apr–Nov 2026)', saldo: sisa > 0 ? [{ nilai: sisa, per: '' }] : [], baris };
+  };
   function perbandinganHtml(p) {
     if (!p || !p.tabel || !p.tabel.length) return '<p class="small muted">Tidak ada data pembanding.</p>';
     const g = p.tabel[0].kolom.map((c) => c.g);
     return '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Dokter</th>' + g.map((x) => '<th>' + esc(DJ.labelKel(x)) + '</th>').join('') + '</tr></thead><tbody>' +
-      p.tabel.map((r) => '<tr><td style="white-space:nowrap"><b>' + esc(r.nama) + '</b></td>' + r.kolom.map((c) => '<td class="tnum" style="color:' + (c.cocok ? '#166534' : '#B42318') + ';font-weight:600" title="Lampiran A: ' + c.harapan + '">' + c.hasil + (c.cocok ? '' : ' ≠ ' + c.harapan) + '</td>').join('') + '</tr>').join('') +
+      p.tabel.map((r) => '<tr><td style="white-space:nowrap"><b>' + esc(r.nama) + '</b></td>' + r.kolom.map((c) => '<td class="tnum klik" style="color:' + (c.cocok ? '#166534' : '#B42318') + ';font-weight:600"' + DJ.atrRincian(r.dokter, [c.g], DJ.labelKel(c.g), { sumber: 'impor' }) + ' data-n="' + (+c.hasil || 0) + '" title="Hitung ulang: ' + c.harapan + ' · klik untuk melihat tanggalnya">' + c.hasil + (c.cocok ? '' : ' ≠ ' + c.harapan) + '</td>').join('') + '</tr>').join('') +
       '</tbody></table></div><p class="small" style="margin:6px 0 0;color:' + (p.cocok ? '#166534' : '#B42318') + '">' + (p.cocok ? '✓ Semua angka sama dengan hitung ulang Apr–Nov 2026.' : 'Ada perbedaan (bergantung keputusan baris Perlu Cek).') + '</p>';
   }
   const pindai = async () => { ui.master.impor = await DJ.api('migrasi.pindai', {}, { timeout: 90000 }); };
