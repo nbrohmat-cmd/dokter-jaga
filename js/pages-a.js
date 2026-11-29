@@ -105,7 +105,7 @@
     return UI.grafikBatang(data.map((x) => { const s = x.real - x.target; return { label: DJ.nama(x.id), nilai: x.real, target: x.target, status: Math.abs(s) <= 0.5 ? 'ok' : s > 0 ? 'up' : 'down' }; }), { target: rata, judul: 'Pemerataan ' + DJ.labelKel(g) });
   }
   /* Rekap jumlah tugas per dokter (pengelola): angka = realisasi, t: = target, warna = selisih */
-  const KOL_REKAP = [['Sore Biasa', ['SB']], ['Sore Jumat', ['SJ']], ['TGC', ['TGC-P', 'TGC-S', 'TGC-M']], ['P3K', ['P3K-B', 'P3K-L']], ['Cuber', ['CUBER']]];
+  const KOL_REKAP = [['Sore Biasa', ['SB']], ['Sore Jumat', ['SJ']], ['TGC Pagi', ['TGC-P']], ['TGC Siang', ['TGC-S']], ['TGC Malam', ['TGC-M']], ['P3K', ['P3K-B', 'P3K-L']], ['Cuber', ['CUBER']]];
   function rekapDokter() {
     const st = ui.beranda, b = DJ.data.beban;
     const rows = (st.rekap === 'bulan' ? (b.bulanIni && b.bulanIni.dokter) || [] : b.dokter || []).slice()
