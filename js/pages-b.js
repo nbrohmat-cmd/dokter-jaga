@@ -143,7 +143,7 @@
 
       const tombol = [];
       if (admin && status === 'Draf') tombol.push('<button class="btn" data-act="kel-susun">' + ic('auto_awesome') + 'Susun Otomatis</button>');
-      tombol.push('<button class="btn ghost" data-act="kel-validasi">' + ic('fact_check') + 'Validasi</button>');
+      if (admin) tombol.push('<button class="btn ghost" data-act="kel-validasi">' + ic('fact_check') + 'Validasi</button>');
       if (status === 'Terbit') tombol.push('<button class="btn ghost" data-act="kel-kunci">' + ic('lock') + 'Kunci Bulan</button>');
       if (admin && status === 'Dikunci') tombol.push('<button class="btn ghost" data-act="kel-buka">' + ic('lock_open') + 'Buka Kunci</button>');
       tombol.push('<button class="btn ghost" data-act="kel-pdf">' + ic('picture_as_pdf') + 'PDF</button>');

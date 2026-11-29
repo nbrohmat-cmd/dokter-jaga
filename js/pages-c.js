@@ -278,7 +278,7 @@
         (d.sudahImpor ? '<div class="callout info" style="margin-bottom:14px">' + ic('info') + '<p>Riwayat sudah pernah diimpor. Menjalankan lagi hanya menambah yang belum ada (tidak membuat duplikat).</p></div>' : '') +
         '<div class="grid g2"><div><h3 style="font-size:15px;margin:0 0 8px">Ringkasan rencana</h3><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Data</th><th>Tambah</th><th>Ubah</th><th>Lewati</th></tr></thead><tbody>' +
         Object.keys(d.ringkasan).map((k) => { const r = d.ringkasan[k]; return '<tr><td><b>' + esc(k.replace(/_/g, ' ')) + '</b></td><td class="tnum">' + r.tambah + '</td><td class="tnum">' + r.ubah + '</td><td class="tnum muted">' + r.lewati + '</td></tr>'; }).join('') + '</tbody></table></div></div>' +
-        '<div><h3 style="font-size:15px;margin:0 0 8px">Cocokkan dengan Lampiran A (hitung ulang Apr–Okt)</h3>' + perbandinganHtml(d.perbandingan) + '</div></div>' +
+        '<div><h3 style="font-size:15px;margin:0 0 8px">Cocokkan dengan hitung ulang Apr–Nov 2026</h3>' + perbandinganHtml(d.perbandingan) + '</div></div>' +
         '<h3 style="font-size:15px;margin:20px 0 8px">Perlu dicek ' + UI.badge(d.perluCek + ' baris', d.perluCek ? 'b-amber' : 'b-green') + '</h3>' +
         (d.perluCek ? '<p class="small muted" style="margin:0 0 10px">Baris ini tidak bisa dibaca pasti dari Excel (mis. tanggal P3K tertukar hari/bulan, TGC di luar siklus). Perbaiki tanggal/kegiatan bila perlu, lalu pilih OK atau Abaikan.</p><div class="list">' +
           d.staging.filter((s) => s.status === 'Perlu Cek').map((s) => '<div class="li" style="flex-wrap:wrap" data-stg="' + s.id + '"><div class="grow" style="min-width:220px"><b>' + esc(DJ.nama(s.d) !== '(tidak dikenal)' ? DJ.nama(s.d) : s.d) + '</b> · <span class="small">' + esc(s.sheet) + '</span><div class="small muted">' + esc(s.catatan) + '</div></div>' +
@@ -301,7 +301,7 @@
     const g = p.tabel[0].kolom.map((c) => c.g);
     return '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Dokter</th>' + g.map((x) => '<th>' + esc(DJ.labelKel(x)) + '</th>').join('') + '</tr></thead><tbody>' +
       p.tabel.map((r) => '<tr><td><b>' + esc(r.nama) + '</b></td>' + r.kolom.map((c) => '<td class="tnum" style="color:' + (c.cocok ? '#166534' : '#B42318') + ';font-weight:600" title="Lampiran A: ' + c.harapan + '">' + c.hasil + (c.cocok ? '' : ' ≠ ' + c.harapan) + '</td>').join('') + '</tr>').join('') +
-      '</tbody></table></div><p class="small" style="margin:6px 0 0;color:' + (p.cocok ? '#166534' : '#B42318') + '">' + (p.cocok ? '✓ Semua angka sama dengan hitung ulang di PRD.' : 'Ada perbedaan (bergantung keputusan baris Perlu Cek).') + '</p>';
+      '</tbody></table></div><p class="small" style="margin:6px 0 0;color:' + (p.cocok ? '#166534' : '#B42318') + '">' + (p.cocok ? '✓ Semua angka sama dengan hitung ulang Apr–Nov 2026.' : 'Ada perbedaan (bergantung keputusan baris Perlu Cek).') + '</p>';
   }
   const pindai = async () => { ui.master.impor = await DJ.api('migrasi.pindai', {}, { timeout: 90000 }); };
   DJ.on('ms-pindai', (el) => UI.sibuk(el, async () => { try { ui.master.hasilImpor = null; await pindai(); DJ.render(); } catch (e) { UI.galat(e); } }));

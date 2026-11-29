@@ -1,7 +1,7 @@
 /* Service worker Dokter Jaga — cangkang aplikasi tersimpan agar terbuka instan.
    Data TIDAK disimpan di sini (data ada di localStorage aplikasi); panggilan ke Apps Script selalu langsung ke jaringan.
    Naikkan VERSI setiap kali mengunggah perubahan frontend. */
-const VERSI = 'dj-1.0.0';
+const VERSI = 'dj-1.0.2';
 const CANGKANG = ['./', './index.html', './css/app.css', './js/config.js', './js/core.js', './js/ui.js', './js/xlsx.js',
   './js/pages-a.js', './js/pages-b.js', './js/pages-c.js', './js/app.js', './manifest.json', './icons/icon-192.png', './icons/icon-512.png'];
 const FONT = 'dj-font-v1';
