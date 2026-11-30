@@ -9,7 +9,7 @@
    * RINCIAN ANGKA REKAP — klik angka di rekap → daftar tanggal tugasnya
    * Dipakai Beranda, Transparansi Beban, Susun Jadwal, dan Data Master (impor).
    * ==================================================================== */
-  const NAMA_SUMBER = { Otomatis: 'Susun otomatis', Manual: 'Diubah admin', Impor: 'Data Excel', Tukar: 'Tukar jaga' };
+  const NAMA_SUMBER = { Otomatis: 'Susun otomatis', Manual: 'Diubah admin', Impor: 'Data Excel', Tukar: 'Tukar jaga', Laporan: 'Laporan dokter' };
   const LABEL_TAG = { 'TGC-LIBUR': 'TGC Libur', 'TGC-JUMAT': 'TGC Jumat', 'TGC-SABTU': 'TGC Sabtu' };
   function isiRincian(o) {
     const saldo = (o.saldo || []).reduce((a, x) => a + (Number(x.nilai) || 0), 0), baris = o.baris || [];

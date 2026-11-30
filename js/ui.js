@@ -23,7 +23,7 @@
   UI.badge = (teks, cls, ikon) => '<span class="badge ' + (cls || '') + '">' + (ikon ? UI.ic(ikon) : '') + esc(teks) + '</span>';
   UI.statusBadge = (st) => {
     const m = { 'Terbit': 'b-green', 'Disetujui': 'b-green', 'Dijadwalkan': 'b-green', 'Aktif': 'b-green', 'Sah': 'b-green', 'Selesai': 'b-slate', 'OK': 'b-green',
-      'Draf': 'b-slate', 'Dikunci': 'b-blue', 'Ditukar': 'b-blue', 'Tetap': 'b-green', 'Pengganti': 'b-blue', 'Menunggu Rekan': 'b-amber', 'Menunggu Persetujuan': 'b-amber', 'Perlu Cek': 'b-amber', 'Perlu Pengganti': 'b-red',
+      'Draf': 'b-slate', 'Dikunci': 'b-blue', 'Ditukar': 'b-blue', 'Tetap': 'b-green', 'Pengganti': 'b-blue', 'Menunggu Rekan': 'b-amber', 'Menunggu Persetujuan': 'b-amber', 'Menunggu Verifikasi': 'b-amber', 'Perlu Cek': 'b-amber', 'Perlu Pengganti': 'b-red',
       'Ditolak': 'b-red', 'Ditolak Rekan': 'b-red', 'Dibatalkan': 'b-gray', 'Kedaluwarsa': 'b-gray', 'Batal': 'b-gray', 'Diabaikan': 'b-gray', 'Nonaktif': 'b-gray' };
     return UI.badge(st, m[st] || 'b-slate');
   };

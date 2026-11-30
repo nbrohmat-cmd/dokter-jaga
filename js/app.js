@@ -68,6 +68,12 @@
       const depan = DJ.T.shift(hari.slice(0, 7), 1);
       if (+hari.slice(8) >= 15 && DJ.statusPeriode(depan) === 'Draf') out.push({ ikon: 'edit_calendar', teks: 'Jadwal ' + DJ.T.fmtPer(depan) + ' belum terbit (target tgl ' + (DJ.set('Tanggal_Target_Terbit') || 25) + ')', ke: 'kelola' });
     }
+    if (DJ.isAdmin() || DJ.isKepala()) {
+      const n = DJ.data.agenda.filter((a) => a.asal === 'Laporan' && a.status === 'Menunggu Verifikasi').length;
+      if (n) out.push({ ikon: 'fact_check', teks: n + ' laporan kegiatan P3K menunggu verifikasi', ke: 'agenda' });
+    }
+    DJ.data.agenda.filter((a) => a.asal === 'Laporan' && a.pelapor === me && /Disetujui|Ditolak/.test(a.status) && a.verPada && DJ.T.diff(a.verPada.slice(0, 10), hari) <= 7)
+      .forEach((a) => out.push({ ikon: a.status === 'Disetujui' ? 'check_circle' : 'cancel', teks: 'Laporan P3K "' + a.nama + '" ' + a.status.toLowerCase(), ke: 'agenda', waktu: a.verPada }));
     const besok = DJ.T.add(hari, 1);
     DJ.data.jadwal.filter((r) => r.d === me && r.t === besok && r.st === 'Terbit').forEach((r) => out.push({ ikon: 'alarm', teks: 'Besok Anda bertugas: ' + DJ.namaKeg(r.k) + (DJ.jam(r.k) ? ' · ' + DJ.jam(r.k) : ''), ke: 'jadwal-saya' }));
     return out;

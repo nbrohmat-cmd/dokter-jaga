@@ -289,26 +289,258 @@
   /* ======================================================================
    * AGENDA LUAR GEDUNG
    * ==================================================================== */
-  ui.agenda = { lingkup: 'akan' };
+  ui.agenda = { lingkup: null, rekapPer: '', rekap: {} };
+  const AG_TUNGGU = 'Menunggu Verifikasi';
+  const verifikator = () => DJ.isAdmin() || DJ.isKepala();
+  const menungguSemua = () => DJ.data.agenda.filter((a) => a.asal === 'Laporan' && a.status === AG_TUNGGU);
+  const laporanSaya = () => DJ.data.agenda.filter((a) => a.asal === 'Laporan' && a.pelapor === DJ.uid());
+  const keMenit = (j) => { const x = String(j || '').match(/^(\d{1,2})[:.](\d{2})/); return x ? +x[1] * 60 + +x[2] : null; };
+  const menitAg = (a) => { const x = keMenit(a.jamMulai), y = keMenit(a.jamSelesai); return x === null || y === null ? 0 : (y - x + 1440) % 1440; };
+  const teksDurasi = (m) => (!m ? '' : ((Math.floor(m / 60) ? Math.floor(m / 60) + ' jam' : '') + (m % 60 ? ' ' + (m % 60) + ' mnt' : '')).trim());
+  const teksJam = (a) => (a.jamMulai ? a.jamMulai + '–' + (a.jamSelesai || '') + (menitAg(a) ? ' (' + teksDurasi(menitAg(a)) + ')' : '') : '');
+  const chipAg = (a) => UI.chip(a.jenis === 'Cuber' ? 'CUBER' : a.kategori === 'Libur' ? 'P3K-L' : 'P3K-B', { teks: a.jenis === 'Cuber' ? 'Cuber' : 'P3K ' + a.kategori });
+  const bolehBukti = (a) => a.fileSurat && (verifikator() || a.pelapor === DJ.uid() || Object.values(DJ.idx.jadwal).some((r) => r.ag === a.id && r.d === DJ.uid() && r.st !== 'Batal'));
+
+  function tabelAgenda(st, hari, admin) {
+    const list = DJ.data.agenda.filter((a) => {
+      if (a.asal === 'Laporan' && a.status !== 'Disetujui' && st.lingkup !== 'batal') return false;   // laporan yang belum/tidak disetujui ada di tab Laporan
+      return st.lingkup === 'akan' ? a.t >= hari && a.status !== 'Batal' : st.lingkup === 'lalu' ? a.t < hari && a.status !== 'Batal' : a.status === 'Batal';
+    }).sort((a, b) => (st.lingkup === 'akan' ? (a.t < b.t ? -1 : 1) : (a.t < b.t ? 1 : -1)));
+    const petugas = (a) => Object.values(DJ.idx.jadwal).filter((r) => r.ag === a.id && r.st !== 'Batal' && r.d);
+    if (!list.length) return UI.empty('directions_car', st.lingkup === 'akan' ? 'Belum ada agenda mendatang' : 'Tidak ada data', admin && st.lingkup === 'akan' ? 'Tambahkan acara P3K atau piket Cuber dari surat permintaan.' : '', admin && st.lingkup === 'akan' ? '<button class="btn pri" data-act="ag-baru">' + ic('add') + 'Tambah Agenda</button>' : '');
+    return '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Tanggal</th><th>Acara</th><th class="hide-m">Lokasi</th><th>Petugas</th><th>Status</th><th></th></tr></thead><tbody>' + list.map((a) => {
+      const p = petugas(a), lapor = a.asal === 'Laporan';
+      const aksi = (bolehBukti(a) ? '<button class="ico-btn" data-act="ag-bukti" data-id="' + a.id + '" aria-label="Lihat bukti" title="Lihat surat/bukti">' + ic('attach_file') + '</button>' : '') +
+        (admin && a.status !== 'Batal' && a.status !== 'Selesai' ? (lapor ? '' : '<button class="btn sm' + (p.length < a.jumlah ? ' pri' : '') + '" data-act="ag-tugas" data-id="' + a.id + '">' + ic('person_add') + 'Tugaskan</button>') +
+          '<button class="ico-btn" data-act="ag-menu" data-id="' + a.id + '" aria-label="Aksi">' + ic('more_vert') + '</button>' : '');
+      return '<tr><td style="white-space:nowrap"><b>' + esc(T.fmtPendek(a.t)) + '</b><div class="small muted">' + esc(a.jamMulai ? a.jamMulai + '–' + (a.jamSelesai || '') : a.t.slice(0, 4)) + '</div></td>' +
+        '<td><b>' + esc(a.nama) + '</b><div class="row" style="gap:6px;margin-top:4px">' + chipAg(a) + (lapor ? UI.badge('Laporan dokter', 'b-blue') : '') + (a.surat ? '<span class="small muted">' + esc(a.surat) + '</span>' : '') + '</div></td>' +
+        '<td class="hide-m">' + esc(a.lok || '-') + (a.penyelenggara ? '<div class="small muted">' + esc(a.penyelenggara) + '</div>' : '') + '</td>' +
+        '<td>' + (p.length ? '<div class="av-stack">' + p.map((r) => UI.av(r.d, 'sm')).join('') + '</div><div class="small muted">' + p.map((r) => esc((DJ.idx.user[r.d] || {}).singkat || '')).join(', ') + '</div>'
+          : lapor ? UI.who(a.pelapor, 'Pelapor', 'sm') : '<span class="small" style="color:#B42318">Belum ditugaskan (0/' + a.jumlah + ')</span>') + '</td>' +
+        '<td>' + UI.statusBadge(a.status) + '</td><td class="acts">' + aksi + '</td></tr>';
+    }).join('') + '</tbody></table></div>';
+  }
+
+  /* ---------- tab Laporan: verifikasi (Admin/Kepala) & laporan saya (dokter) ---------- */
+  function kartuLaporan(a, mode) {
+    const tunggu = a.status === AG_TUNGGU;
+    const kanan = mode === 'periksa' ? '<button class="btn sm pri" data-act="ag-periksa" data-id="' + a.id + '">' + ic('fact_check') + 'Periksa</button>'
+      : (tunggu ? '<button class="btn sm danger-o" data-act="ag-batal-lapor" data-id="' + a.id + '">Batalkan</button>' : '');
+    return '<div class="li" style="align-items:flex-start;flex-wrap:wrap;gap:12px">' + (mode === 'periksa' ? UI.av(a.pelapor) : '<span class="kpi"><span class="ic">' + ic('directions_car') + '</span></span>') +
+      '<div class="grow" style="min-width:220px"><b>' + esc(a.nama) + '</b>' + (mode === 'periksa' ? ' <span class="small muted">· ' + esc(DJ.nama(a.pelapor)) + '</span>' : '') +
+      '<div class="row" style="gap:6px;margin:4px 0">' + chipAg(a) + UI.statusBadge(a.status) + (a.fileSurat ? UI.badge('Ada bukti', 'b-slate', 'attach_file') : '') + '</div>' +
+      '<div class="small">' + esc(T.fmtPanjang(a.t)) + (teksJam(a) ? ' · ' + esc(teksJam(a)) : '') + '</div><div class="small muted">' + esc(a.lok || '') + (a.penyelenggara ? ' · ' + esc(a.penyelenggara) : '') + '</div>' +
+      (a.status === 'Ditolak' && a.tolak ? '<div class="callout bad" style="margin-top:8px;padding:8px 12px">' + ic('info') + '<p class="small"><b>Alasan ditolak:</b> ' + esc(a.tolak) + '</p></div>' : '') +
+      (a.status === 'Disetujui' && a.ver ? '<div class="small muted" style="margin-top:4px">Disetujui ' + esc(DJ.nama(a.ver)) + (a.verPada ? ' · ' + esc(T.fmt(a.verPada.slice(0, 10))) : '') + '</div>' : '') +
+      '</div><div class="row" style="gap:6px">' + (a.fileSurat && mode !== 'periksa' ? '<button class="ico-btn" data-act="ag-bukti" data-id="' + a.id + '" aria-label="Lihat bukti">' + ic('attach_file') + '</button>' : '') + kanan + '</div></div>';
+  }
+  function tabLaporan() {
+    const ver = verifikator(), dokter = DJ.isDokter();
+    let html = '';
+    if (ver) {
+      const tunggu = menungguSemua().sort((a, b) => (a.t < b.t ? -1 : 1));
+      const riw = DJ.data.agenda.filter((a) => a.asal === 'Laporan' && (a.status === 'Disetujui' || a.status === 'Ditolak')).sort((a, b) => ((a.verPada || '') < (b.verPada || '') ? 1 : -1)).slice(0, 20);
+      html += '<section class="card"><div class="card-h"><div><h2>Menunggu verifikasi</h2><p>Laporan kegiatan P3K dari dokter. Setelah disetujui, kegiatan masuk jadwal dan rekap beban.</p></div></div>' +
+        (tunggu.length ? '<div class="list">' + tunggu.map((a) => kartuLaporan(a, 'periksa')).join('') + '</div>' : UI.empty('task_alt', 'Tidak ada laporan yang menunggu', 'Laporan baru dari dokter akan muncul di sini.')) + '</section>' +
+        (riw.length ? '<section class="card" style="margin-top:20px"><div class="card-h"><div><h2>Riwayat verifikasi</h2><p>20 keputusan terakhir</p></div></div><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Tanggal</th><th>Dokter</th><th>Acara</th><th>Status</th><th class="hide-m">Diputus</th></tr></thead><tbody>' +
+          riw.map((a) => '<tr><td style="white-space:nowrap">' + esc(T.fmtPendek(a.t)) + '</td><td>' + esc(DJ.nama(a.pelapor)) + '</td><td><b>' + esc(a.nama) + '</b>' + (a.tolak ? '<div class="small muted">' + esc(a.tolak) + '</div>' : '') + '</td><td>' + UI.statusBadge(a.status) + '</td><td class="hide-m small muted">' + esc(DJ.nama(a.ver)) + (a.verPada ? '<br>' + esc(T.fmt(a.verPada.slice(0, 10))) : '') + '</td></tr>').join('') + '</tbody></table></div></section>' : '');
+    }
+    if (dokter) {
+      const saya = laporanSaya().sort((a, b) => ((a.dibuat || a.t) < (b.dibuat || b.t) ? 1 : -1));
+      html += '<section class="card"' + (ver ? ' style="margin-top:20px"' : '') + '><div class="card-h"><div><h2>Laporan saya</h2><p>Kegiatan P3K yang Anda laporkan sendiri. Dihitung di rekap setelah disetujui Admin/Kepala.</p></div></div>' +
+        (saya.length ? '<div class="list">' + saya.map((a) => kartuLaporan(a, 'saya')).join('') + '</div>' : UI.empty('assignment', 'Belum ada laporan', 'Setelah menjalankan P3K atas permintaan, tekan Lapor Kegiatan: isi acara, tanggal, jam, lokasi, dan foto bila ada.')) + '</section>';
+    }
+    return html || '<section class="card">' + UI.empty('assignment', 'Tidak ada laporan') + '</section>';
+  }
+
+  /* ---------- tab Rekap kegiatan luar gedung ---------- */
+  function pilihanRekap() {
+    const kini = DJ.data.hariIni.slice(0, 7), th = +kini.slice(0, 4), out = [['t' + th, 'Tahun ' + th], ['t' + (th - 1), 'Tahun ' + (th - 1)]];
+    for (let i = 0, p = kini; i < 12; i++, p = T.shift(p, -1)) out.push(['b' + p, T.fmtPer(p)]);
+    return out;
+  }
+  function rentangRekap(k) { if (k[0] === 't') { const th = k.slice(1), kini = DJ.data.hariIni.slice(0, 7); return { dari: th + '-01', sampai: kini.slice(0, 4) === th ? kini : th + '-12' }; } return { dari: k.slice(1), sampai: k.slice(1) }; }
+  function dataRekap() {
+    const st = ui.agenda;
+    if (st.rekapVer !== DJ.data.ver) { st.rekap = {}; st.rekapVer = DJ.data.ver; }
+    const k = st.rekapPer || 't' + DJ.data.hariIni.slice(0, 4);
+    if (!st.rekap[k]) { st.rekap[k] = 'muat'; DJ.api('agenda.rekap', rentangRekap(k)).then((d) => { st.rekap[k] = d; DJ.render(); }).catch((e) => { delete st.rekap[k]; UI.galat(e); }); }
+    return st.rekap[k] === 'muat' ? null : st.rekap[k];
+  }
+  const KOL_AG = [['P3K-B', 'P3K Biasa'], ['P3K-L', 'P3K Libur'], ['CUBER', 'Cuber']];
+  function agregatRekap(d) {
+    const per = {};
+    const baris = (id) => (per[id] = per[id] || { id, 'P3K-B': 0, 'P3K-L': 0, CUBER: 0, tot: 0, menit: 0, tunggu: 0 });
+    d.kegiatan.forEach((x) => { if (!x.d) return; const b = baris(x.d); b[x.k]++; b.tot++; b.menit += x.menit || 0; });
+    d.menunggu.forEach((x) => { baris(x.d).tunggu++; });
+    const urut = DJ.idx.dokter.map((u) => u.id);
+    return Object.values(per).sort((a, b) => urut.indexOf(a.id) - urut.indexOf(b.id));
+  }
+  DJ.rincianLokal.agRekap = (dok, g) => {
+    const d = dataRekap() || { kegiatan: [], menunggu: [] }, cakupan = (pilihanRekap().find((x) => x[0] === (ui.agenda.rekapPer || 't' + DJ.data.hariIni.slice(0, 4))) || ['', ''])[1];
+    if (g[0] === 'tunggu') return { cakupan: cakupan + ' · belum dihitung', baris: d.menunggu.filter((x) => x.d === dok).map((x) => ({ t: x.t, k: 'P3K-B', st: AG_TUNGGU, src: 'Laporan dokter', al: x.acara + (x.menit ? ' · ' + teksDurasi(x.menit) : '') })) };
+    return { cakupan, baris: d.kegiatan.filter((x) => x.d === dok && (g[0] === '*' || g.indexOf(x.k) > -1)).map((x) => ({ id: x.id, t: x.t, k: x.k, st: x.st, src: x.asal,
+      al: x.acara + (x.lok ? ' · ' + x.lok : '') + (x.jamMulai ? ' · ' + x.jamMulai + '–' + x.jamSelesai : '') + (x.menit ? ' (' + teksDurasi(x.menit) + ')' : '') })) };
+  };
+  function tabRekap() {
+    const st = ui.agenda, k = st.rekapPer || 't' + DJ.data.hariIni.slice(0, 4), d = dataRekap();
+    const pil = UI.pillSel('ag-rekap-per', 'date_range', pilihanRekap(), k, 'Periode rekap');
+    const kepala = '<div class="card-h"><div><h2>Rekap Kegiatan Luar Gedung</h2><p>P3K dan piket Cuber yang sudah dihitung di beban (ditugaskan admin, laporan dokter yang disetujui, dan data Excel). Klik angka untuk melihat daftarnya.</p></div><div class="row">' + pil +
+      '<button class="btn" data-act="ag-rekap-xlsx"' + (d ? '' : ' disabled') + '>' + ic('download') + 'Excel</button></div></div>';
+    if (!d) return '<section class="card">' + kepala + UI.sk(6) + '</section>';
+    const rows = agregatRekap(d), tot = rows.reduce((a, r) => ({ n: a.n + r.tot, m: a.m + r.menit, w: a.w + r.tunggu }), { n: 0, m: 0, w: 0 });
+    const sel = (r, g, n, lbl) => '<td class="tnum klik"' + DJ.atrRincian(r.id, g, lbl, { sumber: 'agRekap' }) + ' title="Klik untuk melihat daftarnya"><b>' + n + '</b></td>';
+    const tabel = rows.length ? '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Dokter</th>' + KOL_AG.map((x) => '<th>' + x[1] + '</th>').join('') + '<th>Total kegiatan</th><th>Total jam</th><th>Menunggu</th></tr></thead><tbody>' +
+      rows.map((r) => '<tr><td style="white-space:nowrap">' + UI.who(r.id, '', 'sm') + '</td>' + KOL_AG.map((x) => sel(r, [x[0]], r[x[0]], x[1])).join('') + sel(r, ['*'], r.tot, 'Kegiatan luar gedung') +
+        '<td class="tnum">' + esc(teksDurasi(r.menit) || '–') + '</td>' + (r.tunggu ? sel(r, ['tunggu'], r.tunggu, 'Laporan menunggu') : '<td class="tnum muted">0</td>') + '</tr>').join('') +
+      '</tbody></table></div><p class="small muted" style="margin:10px 0 0">' + tot.n + ' kegiatan · ' + esc(teksDurasi(tot.m) || '0 jam') + (tot.w ? ' · ' + tot.w + ' laporan masih menunggu verifikasi (belum dihitung)' : '') + '. Jam dihitung dari jam mulai–selesai agenda; kegiatan tanpa jam tidak menambah total jam.</p>'
+      : UI.empty('directions_car', 'Belum ada kegiatan luar gedung', 'Tidak ada P3K/Cuber pada periode ini.');
+    return '<section class="card">' + kepala + tabel + '</section>';
+  }
+  DJ.on('ag-rekap-per', (el) => { ui.agenda.rekapPer = el.value; DJ.render(); });
+  DJ.on('ag-rekap-xlsx', () => {
+    const d = dataRekap(); if (!d) return;
+    const rows = agregatRekap(d), jam = (m) => Math.round(m / 6) / 10, lbl = (pilihanRekap().find((x) => x[0] === (ui.agenda.rekapPer || 't' + DJ.data.hariIni.slice(0, 4))) || ['', 'Rekap'])[1];
+    DJ.unduh('Rekap Kegiatan Luar Gedung ' + lbl + '.xlsx', DJ.xlsx([
+      { nama: 'Rekap per dokter', kolom: ['Dokter', 'P3K Biasa', 'P3K Libur', 'Cuber', 'Total kegiatan', 'Total jam', 'Menunggu verifikasi'], lebar: [24, 11, 11, 9, 14, 11, 18],
+        baris: rows.map((r) => [DJ.nama(r.id), r['P3K-B'], r['P3K-L'], r.CUBER, r.tot, jam(r.menit), r.tunggu]) },
+      { nama: 'Daftar kegiatan', kolom: ['Tanggal', 'Dokter', 'Kegiatan', 'Acara', 'Lokasi', 'Jam mulai', 'Jam selesai', 'Durasi (jam)', 'Asal', 'Status'], lebar: [12, 22, 12, 36, 28, 10, 10, 12, 18, 12],
+        baris: d.kegiatan.map((x) => [x.t, DJ.nama(x.d), DJ.namaKeg(x.k), x.acara, x.lok, x.jamMulai, x.jamSelesai, jam(x.menit || 0), x.asal, x.st])
+          .concat(d.menunggu.map((x) => [x.t, DJ.nama(x.d), 'P3K', x.acara, '', '', '', jam(x.menit || 0), 'Laporan dokter', AG_TUNGGU])) }
+    ]));
+  });
+
   H.agenda = {
     render() {
-      const st = ui.agenda, hari = DJ.data.hariIni, admin = DJ.isAdmin();
-      const list = DJ.data.agenda.filter((a) => (st.lingkup === 'akan' ? a.t >= hari && a.status !== 'Batal' : st.lingkup === 'lalu' ? a.t < hari : a.status === 'Batal'))
-        .sort((a, b) => (st.lingkup === 'akan' ? (a.t < b.t ? -1 : 1) : (a.t < b.t ? 1 : -1)));
-      const petugas = (a) => Object.values(DJ.idx.jadwal).filter((r) => r.ag === a.id && r.st !== 'Batal' && r.d);
-      const tabel = list.length ? '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Tanggal</th><th>Acara</th><th class="hide-m">Lokasi</th><th>Petugas</th><th>Status</th>' + (admin ? '<th></th>' : '') + '</tr></thead><tbody>' + list.map((a) => {
-        const p = petugas(a);
-        return '<tr><td style="white-space:nowrap"><b>' + esc(T.fmtPendek(a.t)) + '</b><div class="small muted">' + esc(a.jamMulai ? a.jamMulai + '–' + (a.jamSelesai || '') : a.t.slice(0, 4)) + '</div></td>' +
-          '<td><b>' + esc(a.nama) + '</b><div class="row" style="gap:6px;margin-top:4px">' + UI.chip(a.jenis === 'Cuber' ? 'CUBER' : a.kategori === 'Libur' ? 'P3K-L' : 'P3K-B', { teks: a.jenis === 'Cuber' ? 'Cuber' : 'P3K ' + a.kategori }) + (a.surat ? '<span class="small muted">' + esc(a.surat) + '</span>' : '') + '</div></td>' +
-          '<td class="hide-m">' + esc(a.lok || '-') + (a.penyelenggara ? '<div class="small muted">' + esc(a.penyelenggara) + '</div>' : '') + '</td>' +
-          '<td>' + (p.length ? '<div class="av-stack">' + p.map((r) => UI.av(r.d, 'sm')).join('') + '</div><div class="small muted">' + p.map((r) => esc((DJ.idx.user[r.d] || {}).singkat || '')).join(', ') + '</div>' : '<span class="small" style="color:#B42318">Belum ditugaskan (0/' + a.jumlah + ')</span>') + '</td>' +
-          '<td>' + UI.statusBadge(a.status) + '</td>' + (admin ? '<td class="acts">' + (a.status !== 'Batal' && a.status !== 'Selesai' ? '<button class="btn sm' + (p.length < a.jumlah ? ' pri' : '') + '" data-act="ag-tugas" data-id="' + a.id + '">' + ic('person_add') + 'Tugaskan</button><button class="ico-btn" data-act="ag-menu" data-id="' + a.id + '" aria-label="Aksi">' + ic('more_vert') + '</button>' : '') + '</td>' : '') + '</tr>';
-      }).join('') + '</tbody></table></div>' : UI.empty('directions_car', st.lingkup === 'akan' ? 'Belum ada agenda mendatang' : 'Tidak ada data', admin && st.lingkup === 'akan' ? 'Tambahkan acara P3K atau piket Cuber dari surat permintaan.' : '', admin && st.lingkup === 'akan' ? '<button class="btn pri" data-act="ag-baru">' + ic('add') + 'Tambah Agenda</button>' : '');
+      const st = ui.agenda, hari = DJ.data.hariIni, admin = DJ.isAdmin(), ver = verifikator(), dokter = DJ.isDokter();
+      const nTunggu = ver ? menungguSemua().length : laporanSaya().filter((a) => a.status === AG_TUNGGU).length;
+      if (!st.lingkup) st.lingkup = ver && nTunggu ? 'laporan' : 'akan';
+      const isi = st.lingkup === 'laporan' ? tabLaporan() : st.lingkup === 'rekap' ? tabRekap() : '<section class="card">' + tabelAgenda(st, hari, admin) + '</section>';
+      const ajak = ver && nTunggu && st.lingkup !== 'laporan' ? '<div class="callout warn" style="margin-bottom:16px;align-items:center">' + ic('fact_check') + '<p style="flex:1"><b>' + nTunggu + ' laporan kegiatan</b> dari dokter menunggu verifikasi.</p><button class="btn sm" data-act="ag-lingkup" data-v="laporan">Periksa</button></div>' : '';
       return '<div class="page-h"><div><h1>Agenda Luar Gedung</h1><p>Pos kesehatan (P3K) dan piket Cuti Bersama. Kategori Biasa/Libur ditentukan otomatis dari tanggal.</p></div><div class="row">' +
-        UI.seg('ag-lingkup', [['akan', 'Akan datang'], ['lalu', 'Sudah lewat'], ['batal', 'Batal']], st.lingkup) + (admin ? '<button class="btn pri" data-act="ag-baru">' + ic('add') + 'Tambah Agenda</button>' : '') + '</div></div>' +
-        '<section class="card">' + tabel + '</section>';
+        UI.seg('ag-lingkup', [['akan', 'Mendatang'], ['lalu', 'Lewat'], ['laporan', 'Laporan' + (nTunggu ? ' (' + nTunggu + ')' : '')], ['rekap', 'Rekap'], ['batal', 'Batal']], st.lingkup, 'geser') +
+        (dokter ? '<button class="btn pri" data-act="ag-lapor">' + ic('add_task') + 'Lapor Kegiatan</button>' : '') +
+        (admin ? '<button class="btn' + (dokter ? '' : ' pri') + '" data-act="ag-baru">' + ic('add') + 'Tambah Agenda</button>' : '') + '</div></div>' + ajak + isi;
     }
   };
+
+  /* ---------- lapor kegiatan (dokter) ---------- */
+  function kecilkanFoto(file) {
+    return new Promise((res, rej) => {
+      const url = URL.createObjectURL(file), img = new Image();
+      img.onload = () => {
+        const s = Math.min(1, 1600 / Math.max(img.width, img.height)), c = document.createElement('canvas');
+        c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
+        res({ nama: file.name.replace(/\.[^.]+$/, '') + '.jpg', mime: 'image/jpeg', data: c.toDataURL('image/jpeg', 0.82) });
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); rej(new Error('Foto tidak bisa dibaca')); };
+      img.src = url;
+    });
+  }
+  async function siapkanBerkas(file) {
+    if (/^image\//.test(file.type)) { try { return await kecilkanFoto(file); } catch (e) { if (!/jpeg|png/.test(file.type)) throw { message: 'Format foto tidak didukung. Pakai JPG/PNG atau PDF.' }; } }
+    if (file.size > 5 * 1024 * 1024) throw { message: 'Ukuran berkas maksimal 5 MB' };
+    if (!/^(application\/pdf|image\/jpeg|image\/png)$/.test(file.type)) throw { message: 'Berkas harus foto (JPG/PNG) atau PDF' };
+    return { nama: file.name, mime: file.type, data: await UI.bacaBerkas(file) };
+  }
+  function formLapor() {
+    const hari = DJ.data.hariIni;
+    const laci = UI.laci({
+      judul: 'Lapor Kegiatan P3K', ikon: 'add_task',
+      isi: '<div class="callout" style="margin-bottom:14px">' + ic('info') + '<p class="small">Untuk P3K yang <b>sudah Anda jalankan</b> atas permintaan. Laporan dihitung di rekap setelah disetujui Admin/Kepala Puskesmas.</p></div>' +
+        '<form class="form-grid" id="fLp" novalidate><div class="field full"><label>Nama acara <span class="req">*</span></label><input class="inp" name="nama" maxlength="160" required placeholder="Mis. P3K Turnamen Futsal Pelajar"></div>' +
+        '<div class="field"><label>Tanggal <span class="req">*</span></label><input class="inp" type="date" name="tanggal" required max="' + hari + '" value="' + hari + '"><small data-kat></small></div>' +
+        '<div class="field"><label>Lokasi <span class="req">*</span></label><input class="inp" name="lokasi" maxlength="160" required placeholder="Mis. GOR Pancasila"></div>' +
+        '<div class="field"><label>Jam mulai <span class="req">*</span></label><input class="inp" type="time" name="jamMulai" required></div><div class="field"><label>Jam selesai <span class="req">*</span></label><input class="inp" type="time" name="jamSelesai" required><small data-dur></small></div>' +
+        '<div class="field"><label>Penyelenggara</label><input class="inp" name="penyelenggara" maxlength="160"></div><div class="field"><label>Nomor surat permintaan</label><input class="inp" name="surat" maxlength="160"></div>' +
+        '<div class="field full"><label>Catatan</label><textarea class="inp" name="catatan" maxlength="500" rows="2" placeholder="Mis. jumlah pasien yang ditangani, rujukan"></textarea></div>' +
+        '<div class="field full"><label>Foto kegiatan / surat tugas (opsional)</label><input class="inp" type="file" name="berkas" accept="image/*,application/pdf"><small>Foto otomatis diperkecil sebelum dikirim. PDF maksimal 5 MB.</small></div></form>',
+      kaki: '<button class="btn" data-tutup>Batal</button><button class="btn pri" id="lpKirim">' + ic('send') + 'Kirim laporan</button>'
+    });
+    const f = laci.el.querySelector('#fLp');
+    const info = () => {
+      const t = f.tanggal.value, el = f.querySelector('[data-kat]');
+      el.textContent = t ? 'Kategori otomatis: P3K ' + (DJ.hariLibur(t) || T.dow(t) === 7 ? 'Libur' : 'Biasa') : '';
+      const m = menitAg({ jamMulai: f.jamMulai.value, jamSelesai: f.jamSelesai.value });
+      f.querySelector('[data-dur]').textContent = m ? 'Durasi ' + teksDurasi(m) : '';
+    };
+    f.addEventListener('input', info); info();
+    laci.el.querySelector('#lpKirim').addEventListener('click', (e) => UI.sibuk(e.currentTarget, async () => {
+      const p = { nama: f.nama.value.trim(), tanggal: f.tanggal.value, lokasi: f.lokasi.value.trim(), jamMulai: f.jamMulai.value, jamSelesai: f.jamSelesai.value,
+        penyelenggara: f.penyelenggara.value, surat: f.surat.value, catatan: f.catatan.value };
+      if (!p.nama || !p.tanggal || !p.lokasi || !p.jamMulai || !p.jamSelesai) return UI.toast('Nama acara, tanggal, lokasi, dan jam wajib diisi', 'warn');
+      if (p.tanggal > hari) return UI.toast('Tanggal kegiatan belum terjadi', 'warn');
+      const file = f.berkas.files[0];
+      try {
+        if (file) p.berkas = await siapkanBerkas(file);
+        let r = await DJ.api('agenda.lapor', p, { timeout: 90000 });
+        if (r.perluKonfirmasi) {
+          if (!(await UI.konfirmasi({ judul: 'Periksa dulu', htmlPesan: r.peringatan.map(esc).join('<br>') + '<br><br>Tetap kirim laporan?', ok: 'Tetap kirim' }))) return;
+          p.paksa = true; r = await DJ.api('agenda.lapor', p, { timeout: 90000 });
+        }
+        try { await DJ.segarkan(); } catch (x) { }
+        laci.tutup(); ui.agenda.lingkup = 'laporan'; DJ.render(); UI.toast('Laporan terkirim, menunggu verifikasi');
+      } catch (x) { UI.galat(x); }
+    }));
+  }
+
+  /* ---------- bukti & verifikasi ---------- */
+  async function tampilkanBukti(id, wadah) {
+    try {
+      const b = await DJ.api('agenda.bukti', { id }, { timeout: 60000 });
+      const src = 'data:' + b.mime + ';base64,' + b.data;
+      if (/^image\//.test(b.mime)) wadah.innerHTML = '<img src="' + src + '" alt="Bukti kegiatan" style="max-width:100%;border-radius:12px;border:1px solid var(--garis)">';
+      else {
+        const bin = atob(b.data), arr = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+        const url = URL.createObjectURL(new Blob([arr], { type: b.mime }));
+        wadah.innerHTML = '<a class="btn" href="' + url + '" target="_blank" rel="noopener">' + ic('picture_as_pdf') + 'Buka ' + esc(b.nama || 'dokumen') + '</a>';
+      }
+    } catch (e) { wadah.innerHTML = '<p class="small" style="color:#B42318">' + esc((e && e.message) || 'Bukti gagal dimuat') + '</p>'; }
+  }
+  function detailLaporanHtml(a) {
+    return '<div class="kv"><span>Dokter</span>' + (a.pelapor ? UI.who(a.pelapor, '', 'sm') : '<b>-</b>') + '<span>Acara</span><b>' + esc(a.nama) + '</b><span>Tanggal</span><b>' + esc(T.fmtPanjang(a.t)) + '</b>' +
+      '<span>Jam</span><b>' + esc(teksJam(a) || '-') + '</b><span>Kategori</span><div>' + chipAg(a) + '</div><span>Lokasi</span><b>' + esc(a.lok || '-') + '</b>' +
+      (a.penyelenggara ? '<span>Penyelenggara</span><b>' + esc(a.penyelenggara) + '</b>' : '') + (a.surat ? '<span>Nomor surat</span><b>' + esc(a.surat) + '</b>' : '') +
+      (a.catatan ? '<span>Catatan</span><div>' + esc(a.catatan) + '</div>' : '') + (a.dibuat ? '<span>Dilaporkan</span><div class="small muted">' + esc(T.fmt(a.dibuat.slice(0, 10)) + ' ' + a.dibuat.slice(11, 16)) + '</div>' : '') + '</div>';
+  }
+  function periksa(a) {
+    if (!a) return;
+    const laci = UI.laci({ judul: 'Periksa laporan kegiatan', ikon: 'fact_check',
+      isi: detailLaporanHtml(a) + '<h4 style="margin:18px 0 8px">Bukti</h4><div id="lpBukti">' + (a.fileSurat ? UI.sk(4) : '<p class="small muted">Dokter tidak melampirkan foto/dokumen.</p>') + '</div>',
+      kaki: '<button class="btn danger-o" id="lpTolak">' + ic('close') + 'Tolak</button><button class="btn pri" id="lpSetuju">' + ic('check') + 'Setujui</button>' });
+    if (a.fileSurat) tampilkanBukti(a.id, laci.el.querySelector('#lpBukti'));
+    const selesai = async (pesan) => { try { await DJ.segarkan(); } catch (x) { } laci.tutup(); DJ.render(); UI.toast(pesan); };
+    laci.el.querySelector('#lpSetuju').addEventListener('click', (e) => UI.sibuk(e.currentTarget, async () => {
+      const p = { id: a.id, setuju: true };
+      try {
+        let r = await DJ.api('agenda.verifikasi', p);
+        if (r.perluKonfirmasi) {
+          if (!(await UI.konfirmasi({ judul: 'Ada catatan', htmlPesan: r.peringatan.map(esc).join('<br>') + '<br><br>Kegiatan ini sudah terjadi. Tetap setujui?', ok: 'Tetap setujui' }))) return;
+          p.paksa = true; r = await DJ.api('agenda.verifikasi', p);
+        }
+        await selesai('Laporan disetujui dan masuk rekap');
+      } catch (x) { UI.galat(x); }
+    }));
+    laci.el.querySelector('#lpTolak').addEventListener('click', async () => {
+      const alasan = await UI.minta({ judul: 'Tolak laporan', label: 'Alasan penolakan', wajib: true, area: true, placeholder: 'Mis. jam tidak sesuai surat tugas', ok: 'Tolak laporan', bahaya: true });
+      if (alasan === null) return;
+      try { await DJ.api('agenda.verifikasi', { id: a.id, setuju: false, alasan }); await selesai('Laporan ditolak'); } catch (x) { UI.galat(x); }
+    });
+  }
+  DJ.on('ag-lapor', () => formLapor());
+  DJ.on('ag-periksa', (el) => periksa(DJ.idx.agenda[el.dataset.id]));
+  DJ.on('ag-bukti', (el) => {
+    const a = DJ.idx.agenda[el.dataset.id]; if (!a) return;
+    const m = UI.modal({ judul: 'Bukti: ' + a.nama, lebar: true, isi: '<div id="agBkt">' + UI.sk(4) + '</div>', kaki: '<button class="btn" data-tutup>Tutup</button>' });
+    tampilkanBukti(a.id, m.el.querySelector('#agBkt'));
+  });
+  DJ.on('ag-batal-lapor', async (el) => {
+    const a = DJ.idx.agenda[el.dataset.id]; if (!a) return;
+    if (!(await UI.konfirmasi({ judul: 'Batalkan laporan?', pesan: 'Laporan "' + a.nama + '" ditarik dan tidak akan diverifikasi.', ok: 'Batalkan laporan', bahaya: true }))) return;
+    try { await DJ.ubah(null, 'agenda.batalLapor', { id: a.id }, 'Laporan dibatalkan'); } catch (e) { }
+  });
   DJ.on('ag-lingkup', (el) => { ui.agenda.lingkup = el.dataset.v; DJ.render(); });
   DJ.on('ag-menu', (el) => { const a = DJ.idx.agenda[el.dataset.id]; UI.menu(el, [{ ikon: 'edit', teks: 'Ubah', fn: () => formAgenda(a) }, { ikon: 'cancel', teks: 'Batalkan agenda', fn: () => batalAgenda(a) }]); });
   DJ.on('ag-baru', () => formAgenda(null));
